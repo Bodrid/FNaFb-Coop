@@ -158,7 +158,7 @@ function httpTransport(base, roomCode, label) {
         try {
           const res = await fetch(`${base}/view.jpg?${q}&t=${Date.now()}`);
           if (res.ok) onFrame(await res.blob());
-          setTimeout(nextFrame, res.ok ? 60 : 1000);
+          setTimeout(nextFrame, res.ok ? 15 : 1000); // ~30 fps once the request time is added
         } catch (e) { setTimeout(nextFrame, 1000); }
       };
       nextFrame();
