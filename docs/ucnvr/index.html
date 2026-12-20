@@ -100,11 +100,11 @@
     <div class="bar"><div id="energyBar" style="width:0%"></div></div>
   </section>
   <section>
-    <h2>Push (send them now) — <span id="activeText"></span></h2>
+    <h2>Move (they only move when you send them) — <span id="activeText"></span></h2>
     <div class="grid" id="pushes"></div>
   </section>
   <section>
-    <h2>AI levels (raising costs energy, lowering is free)</h2>
+    <h2>AI levels (higher AI = shorter wait between moves; raising costs energy)</h2>
     <div class="grid" id="dials"></div>
   </section>
 </main>
@@ -120,7 +120,7 @@
 const SERVED_BY_GAME = /*SERVED_BY_GAME*/false; // the game swaps this to true when it serves the page
 const PEERJS = "wss://0.peerjs.com/peerjs?key=peerjs&version=1.5.4";
 const STUN = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
-const MOD_VERSION = "0.3"; // rooms on a different major.minor version get a warning
+const MOD_VERSION = "0.4"; // rooms on a different major.minor version get a warning
 const DOOR_NAMES = ["Left door", "Right door", "Front vent", "Back vent"];
 const $ = (id) => document.getElementById(id);
 const rand = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => "abcdefghijkmnpqrstuvwxyz23456789"[b % 32]).join("");
@@ -458,6 +458,7 @@ function updateControls() {
       $("dial" + i).value = state.ai[i];
       $("lvl" + i).textContent = state.ai[i];
     }
+    if (state.pushEvery && btn) btn.title = `AI ${state.ai[i]}: can move every ${Math.round(state.pushEvery[i])}s`;
   });
 }
 
