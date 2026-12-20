@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UCN VR — Animatronic Controller</title>
+<style>
+  :root { --bg:#0d0b0b; --panel:#1a1515; --line:#3a2c2c; --text:#e8dcd0; --dim:#8a7a70; --red:#d33; --amber:#e9a23b; --green:#5c5; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.4 system-ui, sans-serif; }
+  header { display:flex; flex-wrap:wrap; gap:16px; align-items:center; padding:12px 16px; background:var(--panel); border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0 12px 0 0; letter-spacing:1px; color:var(--red); }
+  .stat b { color:var(--amber); }
+  main { padding:16px; display:grid; gap:16px; max-width:1100px; margin:auto; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:1px; color:var(--dim); margin:0 0 10px; }
+  #msg { font-style:italic; color:var(--amber); min-height:1.4em; }
+  .bar { height:18px; background:#000; border:1px solid var(--line); border-radius:4px; overflow:hidden; }
+  .bar > div { height:100%; background:linear-gradient(90deg, var(--red), var(--amber)); transition:width .2s; }
+  .doors { display:flex; gap:8px; flex-wrap:wrap; }
+  .door { padding:4px 10px; border-radius:4px; border:1px solid var(--line); }
+  .door.closed { background:var(--red); color:#fff; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:8px; }
+  button.push { padding:12px 8px; font-weight:bold; border:1px solid var(--red); background:#2a1212; color:var(--text); border-radius:6px; cursor:pointer; }
+  button.push:disabled { opacity:.4; cursor:not-allowed; }
+  .dial { display:grid; grid-template-columns:1fr 34px; gap:2px 8px; align-items:center; padding:6px; border:1px solid var(--line); border-radius:6px; }
+  .dial input { grid-column:1 / 3; width:100%; accent-color:var(--red); }
+  .dial .lvl { text-align:right; color:var(--amber); font-weight:bold; }
+  .offline { color:var(--red); }
+  #viewBox { position:relative; background:#000; border-radius:6px; overflow:hidden; aspect-ratio:16/9; }
+  #view { width:100%; height:100%; object-fit:contain; display:block; }
+  #view.flip { transform:scaleY(-1); }
+  #view:not([src]) { visibility:hidden; }
+  #viewNote { position:absolute; inset:0; display:grid; place-items:center; color:var(--dim); }
+  #viewNote[hidden] { display:none; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:8px; }
+  .small { padding:4px 10px; background:#2a1212; color:var(--text); border:1px solid var(--line); border-radius:4px; cursor:pointer; }
+  .link { font-family:monospace; background:#000; padding:4px 8px; border-radius:4px; word-break:break-all; }
+  .top { display:grid; grid-template-columns:2fr 1fr; gap:16px; }
+  @media (max-width:800px) { .top { grid-template-columns:1fr; } }
+  #join { max-width:640px; margin:40px auto; padding:0 16px; display:grid; gap:16px; }
+  #join input { font:bold 22px monospace; letter-spacing:4px; text-transform:uppercase; padding:8px 12px; width:11ch; background:#000; color:var(--amber); border:1px solid var(--line); border-radius:6px; }
+  .big { padding:10px 18px; font-weight:bold; background:var(--red); color:#fff; border:0; border-radius:6px; cursor:pointer; }
+  .room { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px; border:1px solid var(--line); border-radius:6px; margin-top:6px; }
+  .room small { color:var(--dim); }
+  .codeBig { font:bold 28px monospace; letter-spacing:4px; color:var(--amber); }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<!-- Join screen: only on the GitHub join page -->
+<div id="join" hidden>
+  <section>
+    <h2>Join a UCN VR room as the animatronics</h2>
+    <div class="row">
+      <input id="codeInput" maxlength="6" placeholder="CODE" autocomplete="off">
+      <button class="big" id="joinBtn">Join</button>
+    </div>
+    <p id="joinStatus"></p>
+  </section>
+  <section>
+    <h2>Public rooms <button class="small" id="browseBtn">Refresh</button></h2>
+    <div id="rooms"><small>Press Refresh to look for public rooms.</small></div>
+  </section>
+</div>
+
+<div id="controller">
+<header>
+  <h1>ANIMATRONIC CONTROLLER</h1>
+  <span class="stat" id="conn">Connecting…</span>
+  <span class="stat">Time <b id="clock">–</b></span>
+  <span class="stat">Power <b id="power">–</b></span>
+  <span class="stat">Temp <b id="temp">–</b></span>
+  <span class="stat">Noise <b id="noise">–</b></span>
+  <span class="stat">Watching <b id="cam">–</b></span>
+</header>
+<main>
+  <section id="host" hidden>
+    <h2>Your room</h2>
+    <div class="row"><span>Room code:</span><span class="codeBig" id="code"></span>
+      <button class="small" id="publicBtn"></button><span id="players"></span></div>
+    <div class="row"><span>Invite link:</span><span class="link" id="invite"></span><button class="small" data-copy="invite">Copy</button></div>
+    <div class="row"><small id="directNote"></small></div>
+    <div id="links"></div>
+  </section>
+  <div class="top">
+    <section>
+      <h2>Office player's view</h2>
+      <div id="viewBox"><img id="view" alt="What the office player sees"><div id="viewNote">Waiting for picture…</div></div>
+      <div class="row"><button class="small" id="flip">Flip picture</button></div>
+    </section>
+    <section>
+      <h2>Office</h2>
+      <div class="doors" id="doors"></div>
+      <p id="msg"></p>
+    </section>
+  </div>
+  <section>
+    <h2>Energy <span id="energyText"></span></h2>
+    <div class="bar"><div id="energyBar" style="width:0%"></div></div>
+  </section>
+  <section>
+    <h2>Push (send them now) — <span id="activeText"></span></h2>
+    <div class="grid" id="pushes"></div>
+  </section>
+  <section>
+    <h2>AI levels (raising costs energy, lowering is free)</h2>
+    <div class="grid" id="dials"></div>
+  </section>
+</main>
+</div>
+
+<script>
+// =====================================================================================
+// Setup: where did this page come from?
+//   - From the game itself (this PC, same Wi-Fi, or the backup tunnel link): talk to it over HTTP.
+//   - From the GitHub join page: find the room through PeerJS (like the FNaFb mod), then connect
+//     directly with WebRTC, or fall back to the room's backup tunnel link.
+// =====================================================================================
+const SERVED_BY_GAME = /*SERVED_BY_GAME*/false; // the game swaps this to true when it serves the page
+const PEERJS = "wss://0.peerjs.com/peerjs?key=peerjs&version=1.5.4";
+const STUN = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
+const MOD_VERSION = "0.3"; // rooms on a different major.minor version get a warning
+const DOOR_NAMES = ["Left door", "Right door", "Front vent", "Back vent"];
+const $ = (id) => document.getElementById(id);
+const rand = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => "abcdefghijkmnpqrstuvwxyz23456789"[b % 32]).join("");
+
+let code = (new URLSearchParams(location.search).get("code") || "").toUpperCase();
+const IS_HOST = SERVED_BY_GAME && ["localhost", "127.0.0.1"].includes(location.hostname);
+
+let transport = null;    // how we talk to the game: { label, send(cmd), start(onState, onFrame, onDown) }
+let state = null;        // last state from the game
+let built = false;       // have we created the buttons/sliders for tonight's lineup yet?
+let dragging = null;     // index of the slider being dragged, so we don't overwrite it mid-drag
+
+// =====================================================================================
+// Transports
+// =====================================================================================
+
+// HTTP: ask for state ~4 times a second and fetch pictures one after another.
+function httpTransport(base, roomCode, label) {
+  const q = "code=" + encodeURIComponent(roomCode);
+  return {
+    label,
+    async test() {
+      try { return (await fetch(`${base}/state?${q}`)).ok; } catch (e) { return false; }
+    },
+    send(cmd) { fetch(`${base}/cmd?` + new URLSearchParams({ ...cmd, code: roomCode })); },
+    start(onState, onFrame, onDown) {
+      setInterval(async () => {
+        try {
+          const res = await fetch(`${base}/state?${q}`);
+          if (res.status === 403) return onDown("Wrong or missing room code — ask the VR player for the link");
+          onState(await res.json());
+        } catch (e) { onDown("Disconnected from the game"); }
+      }, 250);
+      const nextFrame = async () => {
+        try {
+          const res = await fetch(`${base}/view.jpg?${q}&t=${Date.now()}`);
+          if (res.ok) onFrame(await res.blob());
+          setTimeout(nextFrame, res.ok ? 60 : 1000);
+        } catch (e) { setTimeout(nextFrame, 1000); }
+      };
+      nextFrame();
+    },
+  };
+}
+
+// Direct WebRTC link: the game pushes state (text) and pictures (binary) as soon as it has them.
+function rtcTransport(pc, ch) {
+  return {
+    label: "Direct link",
+    send(cmd) { if (ch.readyState === "open") ch.send(JSON.stringify(cmd)); },
+    start(onState, onFrame, onDown) {
+      ch.onmessage = (e) => typeof e.data === "string" ? onState(JSON.parse(e.data)) : onFrame(new Blob([e.data], { type: "image/jpeg" }));
+      ch.onclose = () => onDown("Direct link closed — reload to reconnect");
+      pc.onconnectionstatechange = () => { if (pc.connectionState === "failed") onDown("Direct link lost — reload to reconnect"); };
+    },
+  };
+}
+
+// =====================================================================================
+// Matchmaking (PeerJS's free public server, same as the FNaFb mod)
+// The server only relays messages shaped like real PeerJS traffic, so our data rides in "metadata".
+// =====================================================================================
+class Matchmaker {
+  constructor() { this.id = "ucnvr-p-" + rand(10); this.handlers = new Map(); }
+  open() {
+    return new Promise((resolve, reject) => {
+      this.ws = new WebSocket(`${PEERJS}&id=${this.id}&token=${rand(16)}`);
+      const fail = setTimeout(() => reject(new Error("The matchmaking server didn't answer")), 10000);
+      this.ws.onerror = () => reject(new Error("Couldn't reach the matchmaking server"));
+      this.ws.onmessage = (e) => {
+        const m = JSON.parse(e.data);
+        if (m.type === "OPEN") { clearTimeout(fail); resolve(); }
+        else if (m.payload && this.handlers.has(m.payload.connectionId)) this.handlers.get(m.payload.connectionId)(m);
+      };
+      this.beat = setInterval(() => this.ws.readyState === 1 && this.ws.send('{"type":"HEARTBEAT"}'), 5000);
+    });
+  }
+  send(type, dst, payload) { this.ws.send(JSON.stringify({ type, dst, payload })); }
+  close() { clearInterval(this.beat); try { this.ws.close(); } catch (e) {} }
+}
+
+function offerPayload(id, sdp, metadata) {
+  return { sdp: { type: "offer", sdp }, type: "data", connectionId: id, label: id, serialization: "binary", reliable: true, metadata };
+}
+
+// A real offer SDP to carry "info" requests (the server won't relay an OFFER without one).
+let infoSdp = null;
+async function getInfoSdp() {
+  if (!infoSdp) {
+    const pc = new RTCPeerConnection();
+    pc.createDataChannel("info");
+    infoSdp = (await pc.createOffer()).sdp;
+    pc.close();
+  }
+  return infoSdp;
+}
+
+// Ask one room (or lobby slot) for its info. Resolves to the info, or null if nobody answers.
+async function requestInfo(mm, dst, timeoutMs) {
+  const id = "dc_" + rand(10);
+  const sdp = await getInfoSdp();
+  return new Promise((resolve) => {
+    const done = (info) => { mm.handlers.delete(id); resolve(info); };
+    setTimeout(() => done(null), timeoutMs);
+    mm.handlers.set(id, (m) => { if (m.type === "ANSWER" && m.payload.metadata && m.payload.metadata.k === "info") done(m.payload.metadata); });
+    mm.send("OFFER", dst, offerPayload(id, sdp, { k: "info" }));
+  });
+}
+
+// Try a direct WebRTC link to the room. Resolves to a transport, or null if it didn't work in time.
+function connectDirect(mm, dst, timeoutMs) {
+  return new Promise((resolve) => {
+    const id = "dc_" + rand(10);
+    const pc = new RTCPeerConnection({ iceServers: STUN });
+    const ch = pc.createDataChannel("ucnvr");
+    ch.binaryType = "arraybuffer";
+    const early = []; // the game's candidates can arrive before its answer
+    let finished = false;
+    const finish = (t) => {
+      if (finished) return;
+      finished = true;
+      mm.handlers.delete(id);
+      if (!t) pc.close();
+      resolve(t);
+    };
+    setTimeout(() => finish(null), timeoutMs);
+
+    pc.onicecandidate = (e) => {
+      if (!e.candidate) return;
+      const c = e.candidate;
+      mm.send("CANDIDATE", dst, { candidate: { candidate: c.candidate, sdpMid: c.sdpMid, sdpMLineIndex: c.sdpMLineIndex }, type: "data", connectionId: id });
+    };
+    mm.handlers.set(id, async (m) => {
+      const p = m.payload;
+      if (m.type === "ANSWER") {
+        if (p.metadata && p.metadata.error) return finish(null);
+        await pc.setRemoteDescription({ type: "answer", sdp: p.sdp.sdp });
+        for (const c of early.splice(0)) await pc.addIceCandidate(c).catch(() => {});
+      } else if (m.type === "CANDIDATE" && p.candidate) {
+        if (pc.remoteDescription) await pc.addIceCandidate(p.candidate).catch(() => {});
+        else early.push(p.candidate);
+      }
+    });
+    ch.onopen = () => finish(rtcTransport(pc, ch));
+
+    (async () => {
+      await pc.setLocalDescription(await pc.createOffer());
+      mm.send("OFFER", dst, offerPayload(id, pc.localDescription.sdp, { k: "connect" }));
+    })();
+  });
+}
+
+// =====================================================================================
+// Join screen
+// =====================================================================================
+function joinStatus(text) { $("joinStatus").textContent = text; }
+
+async function join(roomCode) {
+  roomCode = roomCode.trim().toUpperCase();
+  if (!/^[A-Z0-9]{4,12}$/.test(roomCode)) return joinStatus("Type the room code the VR player sent you.");
+  joinStatus(`Looking for room ${roomCode}…`);
+  let mm;
+  try {
+    mm = new Matchmaker();
+    await mm.open();
+    const info = await requestInfo(mm, "ucnvr-" + roomCode, 8000);
+    if (!info) return joinStatus("Room not found. Check the code, and that the game is running.");
+    if (!info.v.startsWith(MOD_VERSION)) joinStatus(`Heads up: that room runs mod version ${info.v}, this page is for ${MOD_VERSION}. Trying anyway…`);
+
+    if (info.direct) {
+      joinStatus("Connecting directly…");
+      const t = await connectDirect(mm, "ucnvr-" + roomCode, 12000);
+      if (t) return start(t, roomCode);
+    }
+    if (info.tunnel) {
+      joinStatus("Direct link didn't work, using the backup link…");
+      const t = httpTransport(new URL(info.tunnel).origin, roomCode, "Backup link");
+      if (await t.test()) return start(t, roomCode);
+    }
+    joinStatus("Couldn't connect: the direct link failed and the room has no working backup link.");
+  } catch (e) {
+    joinStatus(e.message);
+  } finally {
+    if (mm) mm.close(); // the matchmaking server is only needed to get connected
+  }
+}
+
+// Ask all public lobby slots for their info at once (same trick as the FNaFb mod's Browse screen).
+async function browse() {
+  $("rooms").innerHTML = "<small>Looking for public rooms…</small>";
+  const mm = new Matchmaker();
+  try {
+    await mm.open();
+    const slots = Array.from({ length: 20 }, (_, i) => "ucnvr-lobby-" + String(i).padStart(2, "0"));
+    const found = (await Promise.all(slots.map((s) => requestInfo(mm, s, 4000)))).filter((r) => r && r.public);
+    $("rooms").innerHTML = found.length ? "" : "<small>No public rooms right now.</small>";
+    for (const r of found) {
+      const ok = r.v.startsWith(MOD_VERSION);
+      const row = document.createElement("div");
+      row.className = "room";
+      row.innerHTML = `<div><b></b><br><small>${r.night ? "Night in progress" : "In the menu"} · ${r.players} playing · v${r.v}</small></div>`;
+      row.querySelector("b").textContent = r.name; // room names are typed by strangers: never as HTML
+      const btn = document.createElement("button");
+      btn.className = "big";
+      btn.textContent = ok ? "Join" : "Other version";
+      btn.disabled = !ok;
+      btn.onclick = () => join(r.code);
+      row.appendChild(btn);
+      $("rooms").appendChild(row);
+    }
+  } catch (e) {
+    $("rooms").innerHTML = "";
+    $("rooms").textContent = e.message;
+  } finally { mm.close(); }
+}
+
+// =====================================================================================
+// Controller
+// =====================================================================================
+function start(t, roomCode) {
+  transport = t;
+  code = roomCode;
+  $("join").hidden = true;
+  $("controller").hidden = false;
+  $("conn").textContent = t.label;
+  t.start(onState, onFrame, (why) => { $("conn").textContent = why; $("conn").className = "stat offline"; });
+}
+
+function onState(s) {
+  state = s;
+  $("conn").className = "stat";
+  draw();
+}
+
+let lastFrameUrl = null;
+function onFrame(blob) {
+  const url = URL.createObjectURL(blob);
+  $("view").src = url;
+  if (lastFrameUrl) URL.revokeObjectURL(lastFrameUrl);
+  lastFrameUrl = url;
+  $("viewNote").hidden = true;
+}
+
+// Send a command. The game checks the rules and puts the result in state.msg.
+function send(cmd) { if (transport) transport.send(cmd); }
+
+// 45 seconds of game time per hour, starting at 12 AM; 270s = 6 AM.
+function clockText(seconds) {
+  const hour = Math.floor(seconds / 45);
+  return (hour === 0 ? 12 : hour) + " AM";
+}
+
+function draw() {
+  $("msg").textContent = state.msg;
+  if (IS_HOST) drawHost();
+  if (!state.night) { built = false; $("conn").textContent = transport.label + " — waiting for a night"; return; }
+  $("conn").textContent = transport.label + " — night in progress";
+
+  $("clock").textContent = clockText(state.time);
+  $("power").textContent = state.powerOut ? "OUT" : Math.round(state.power) + "%";
+  $("temp").textContent = Math.round(state.temp) + "°";
+  $("noise").textContent = state.noise;
+  $("cam").textContent = state.onCam ? "Cam " + state.cam : "Office";
+
+  $("doors").innerHTML = state.doors
+    .map((closed, i) => `<span class="door ${closed ? "closed" : ""}">${DOOR_NAMES[i]}: ${closed ? "CLOSED" : "open"}</span>`)
+    .join("");
+
+  $("energyText").textContent = `${state.energy.toFixed(1)} / ${state.maxEnergy}`;
+  $("activeText").textContent = `${state.active} / ${state.maxActive} active`;
+  $("energyBar").style.width = (100 * state.energy / state.maxEnergy) + "%";
+
+  if (!built) buildControls();
+  updateControls();
+}
+
+// Only on the VR PC: the room code, invite link, public/private switch and backup links.
+function drawHost() {
+  $("host").hidden = false;
+  $("code").textContent = state.code;
+  $("invite").textContent = state.invite;
+  $("publicBtn").textContent = state.public ? "Public (click for private)" : "Private (click for public)";
+  $("players").textContent = `${state.players} connected`;
+  $("directNote").textContent = state.direct ? "Direct links: ready" : "Direct links: off — " + state.directProblem + ". Players will use the backup link.";
+  const rows = [];
+  rows.push(["Backup (internet)", state.internet || "starting… (or turned off in the config)"]);
+  state.lan.forEach((url) => rows.push(["Same Wi-Fi", url]));
+  const html = rows.map(([label, url]) =>
+    `<div class="row"><span>${label}:</span><span class="link">${url}</span>` +
+    (url.startsWith("http") ? `<button class="small" data-url="${url}">Copy</button>` : "") + `</div>`).join("");
+  if ($("links").innerHTML !== html) $("links").innerHTML = html; // only rebuild when something changed
+}
+
+// Make one push button per pushable animatronic in the lineup, and one slider per lineup member.
+function buildControls() {
+  $("pushes").innerHTML = "";
+  $("dials").innerHTML = "";
+  state.names.forEach((name, i) => {
+    if (!state.roster[i]) return;
+
+    if (state.pushable.includes(i)) {
+      const btn = document.createElement("button");
+      btn.className = "push";
+      btn.id = "push" + i;
+      btn.onclick = () => send({ a: "push", i });
+      $("pushes").appendChild(btn);
+    }
+
+    const dial = document.createElement("label");
+    dial.className = "dial";
+    dial.innerHTML = `<span>${name}</span><span class="lvl" id="lvl${i}"></span>
+                      <input type="range" min="0" max="20" id="dial${i}">`;
+    const slider = dial.querySelector("input");
+    slider.oninput = () => { dragging = i; $("lvl" + i).textContent = slider.value; };
+    slider.onchange = () => { dragging = null; send({ a: "dial", i, v: slider.value }); };
+    $("dials").appendChild(dial);
+  });
+  if (!$("pushes").children.length) $("pushes").textContent = "None of tonight's lineup can be pushed.";
+  built = true;
+}
+
+// Refresh labels, cooldowns and slider positions from the latest state.
+function updateControls() {
+  state.names.forEach((name, i) => {
+    if (!state.roster[i]) return;
+
+    const btn = $("push" + i);
+    if (btn) {
+      const cd = state.cooldown[i];
+      btn.textContent = cd > 0 ? `${name} (${Math.ceil(cd)}s)` : `${name} — ${state.pushCost}⚡`;
+      btn.disabled = cd > 0 || state.energy < state.pushCost || state.active >= state.maxActive;
+    }
+
+    if (dragging !== i) {
+      $("dial" + i).value = state.ai[i];
+      $("lvl" + i).textContent = state.ai[i];
+    }
+  });
+}
+
+// =====================================================================================
+// Buttons and start-up
+// =====================================================================================
+$("flip").onclick = () => $("view").classList.toggle("flip");
+$("joinBtn").onclick = () => join($("codeInput").value);
+$("codeInput").onkeydown = (e) => { if (e.key === "Enter") join($("codeInput").value); };
+$("browseBtn").onclick = browse;
+$("publicBtn").onclick = () => send({ a: "public", v: state && state.public ? "0" : "1" });
+document.body.onclick = (e) => {
+  const url = e.target.dataset.url || (e.target.dataset.copy && $(e.target.dataset.copy).textContent);
+  if (url) navigator.clipboard.writeText(url);
+};
+
+if (SERVED_BY_GAME) {
+  const label = IS_HOST ? "This PC" : location.hostname.endsWith("trycloudflare.com") ? "Backup link" : "Same Wi-Fi";
+  start(httpTransport("", code, label), code);
+} else {
+  $("controller").hidden = true;
+  $("join").hidden = false;
+  if (code) { $("codeInput").value = code; join(code); }
+}
+</script>
+</body>
+</html>
